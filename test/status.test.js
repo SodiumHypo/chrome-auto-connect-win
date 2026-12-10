@@ -6,6 +6,7 @@ const path = require('path');
 const { parseArgs } = require('../src/lib/args');
 const { APP_NAME } = require('../src/lib/defaults');
 const { runStatus } = require('../src/commands/status');
+const { renderStatus } = require('../src/lib/output');
 
 function inspectByFile(daemon, allow) {
   return (file) => {
@@ -124,4 +125,110 @@ test('status degrades gracefully when subsystems fail', async () => {
   assert.equal(report.pages.checked, false);
   assert.equal(report.pages.reason, '--no-page-check');
   assert.equal(pagesCalled, false);
+});
+
+function chromeRunningDeps(overrides = {}) {
+  return {
+    inspectPidFile: inspectByFile(missing, missing),
+    listProcesses: async () => [{ name: 'chrome.exe', pid: 10 }],
+    inspectEndpoint: async () => ({
+      exists: true,
+      available: true,
+      port: 9222,
+      wsEndpoint: 'ws://127.0.0.1:9222/devtools/browser/x',
+      path: 'DevToolsActivePort'
+    }),
+    checkPowerShell: async () => ({ available: true, path: 'powershell.exe' }),
+    checkDevtoolsCli: async () => ({ available: false, path: null }),
+    runProbe: async () => ({
+      ok: true,
+      chromeRunning: true,
+      candidates: [],
+      selected: null,
+      reason: 'no_match',
+      permissionIssues: 0
+    }),
+    readLastJsonLine: () => null,
+    ...overrides
+  };
+}
+
+test('status skips the CDP page check while no watcher is running', async () => {
+  let pagesCalled = false;
+  const { exitCode, report } = await runStatus(optionsFor(), chromeRunningDeps({
+    checkPages: async () => {
+      pagesCalled = true;
+      throw new Error('should not be called');
+    }
+  }));
+
+  assert.equal(exitCode, 0);
+  assert.equal(pagesCalled, false);
+  assert.equal(report.watcher.running, false);
+  assert.equal(report.pages.checked, false);
+  assert.equal(report.pages.reason, 'watcher_not_running');
+  assert.match(report.pages.hint, /--page-check/);
+  assert.match(report.hint, /start --no-connect/);
+
+  const text = renderStatus(report);
+  assert.match(text, /提示: 守护进程未运行/);
+  assert.match(text, /页面检查: 已跳过 \(watcher_not_running\)/);
+  assert.match(text, /--page-check/);
+});
+
+test('--page-check forces the CDP page check without a watcher', async () => {
+  let pagesCalled = false;
+  const { report } = await runStatus(optionsFor(['--page-check']), chromeRunningDeps({
+    checkPages: async () => {
+      pagesCalled = true;
+      return { targetCount: 1, pageCount: 1, problems: [] };
+    }
+  }));
+
+  assert.equal(pagesCalled, true);
+  assert.equal(report.pages.checked, true);
+  assert.equal(report.pages.ok, true);
+  assert.equal(report.pages.pageCount, 1);
+});
+
+test('status classifies a page-check timeout as a pending Allow dialog', async () => {
+  let probeCalls = 0;
+  const { report } = await runStatus(optionsFor(['--page-check']), chromeRunningDeps({
+    runProbe: async () => {
+      probeCalls += 1;
+      if (probeCalls === 1) {
+        return {
+          ok: true,
+          chromeRunning: true,
+          candidates: [],
+          selected: null,
+          reason: 'no_match',
+          permissionIssues: 0
+        };
+      }
+      return {
+        ok: true,
+        chromeRunning: true,
+        candidates: [{ name: '允许', dialogName: '要允许远程调试吗？' }],
+        selected: { name: '允许', dialogName: '要允许远程调试吗？' },
+        reason: 'title_match',
+        permissionIssues: 0
+      };
+    },
+    checkPages: async () => {
+      const error = new Error('CDP page check timed out');
+      error.code = 'ws_timeout';
+      throw error;
+    }
+  }));
+
+  assert.equal(probeCalls, 2);
+  assert.equal(report.pages.checked, true);
+  assert.equal(report.pages.ok, false);
+  assert.equal(report.pages.reason, 'allow_dialog_pending');
+  assert.match(report.pages.hint, /once/);
+
+  const text = renderStatus(report);
+  assert.match(text, /原因: allow_dialog_pending/);
+  assert.match(text, /提示: .*once/);
 });

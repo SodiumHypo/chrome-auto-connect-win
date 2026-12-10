@@ -94,3 +94,12 @@ test('connect and status accept --no-page-check', () => {
   assert.equal(parseArgs(['status', '--no-page-check']).options.noPageCheck, true);
   assert.equal(parseArgs(['status', '--probe']).options.probe, true);
 });
+
+test('--page-check is status-only and conflicts with --no-page-check', () => {
+  assert.equal(parseArgs(['status', '--page-check']).options.pageCheck, true);
+  assert.throws(() => parseArgs(['once', '--page-check']), /only supported by/);
+  assert.throws(
+    () => parseArgs(['status', '--page-check', '--no-page-check']),
+    /cannot be combined/
+  );
+});

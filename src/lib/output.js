@@ -54,6 +54,10 @@ function renderStatus(report) {
     lines.push('一次性监听: 未运行');
   }
 
+  if (report.hint) {
+    lines.push(`提示: ${report.hint}`);
+  }
+
   const chrome = report.chrome || {};
   if (chrome.error) {
     lines.push(`Chrome 进程: 查询失败 (${chrome.error})`);
@@ -116,9 +120,12 @@ function renderStatus(report) {
       lines.push(`页面检查: ${pages.pageCount} 个页面，${pages.problemCount || 0} 个可能阻塞的页面`);
     } else {
       lines.push(`页面检查: 失败 (${pages.error})`);
+      if (pages.reason) lines.push(`  原因: ${pages.reason}`);
+      if (pages.hint) lines.push(`  提示: ${pages.hint}`);
     }
   } else if (pages.reason) {
     lines.push(`页面检查: 已跳过 (${pages.reason})`);
+    if (pages.hint) lines.push(`  提示: ${pages.hint}`);
   }
 
   return lines.join('\n');

@@ -142,3 +142,37 @@ tarball 文件检查：共 32 个条目，仅包含 `package.json`、`README.md`
 - 触发弹窗的 CDP 客户端在验证结束后关闭；Chrome 未修改。
 - 未创建、修改或删除 Chrome profile；仅使用已有的远程调试开关。
 - 验证脚本位于工作区 `.tmp`，不属于 npm 包和 git 仓库。
+
+## 2026-12-10 复验（Chrome 157）与 status 健壮性修复
+
+环境：Chrome 157.0.8103.38（中文 UI），Node v24.18.0，Windows PowerShell 5.1。
+
+现象与结论：
+
+- 反馈的“插件在已打开的 Chrome 中失效”实际是守护进程未运行：PID 文件停留在
+  2026-11-23，最后事件 `no_chrome`，对应进程已不存在。
+- 未运行时，每个新的 CDP 连接都会让 Chrome 弹出新的“要允许远程调试吗？”弹窗并挂起；
+  `GET /json/version` 返回 404，WebSocket 握手等待授权，客户端表现为超时。
+- 手动 `once` 点击后，挂起的 WebSocket 在 2.5s 内收到 `Target.getTargets` 响应；
+  临时守护进程 + 新连接的组合也验证了自动点击可放行连接。
+- `status` 自身的页面检查会新建 CDP 连接，因而在无 watcher 时也会触发弹窗并报
+  “CDP page check timed out”，这是误导性的次生现象。
+
+本次修改：
+
+- `status` 默认只在守护进程或一次性监听运行时执行页面检查；无 watcher 时报告
+  `页面检查: 已跳过 (watcher_not_running)`，并提示启动 watcher 或使用 `--page-check`。
+- 新增 `--page-check`，用于在无 watcher 时强制检查。
+- 页面检查超时时重新探测 UI Automation；若存在待点击弹窗，报告
+  `原因: allow_dialog_pending`，而不是笼统的连接失败。
+- 无 watcher 且 Chrome 运行时，`status` 输出“守护进程未运行”的明确提示。
+
+真实验证：
+
+- 无 watcher：`status` 输出 `已跳过 (watcher_not_running)`，未创建新弹窗。
+- 有 watcher：`status --page-check` 输出 `1 个页面，0 个可能阻塞的页面`。
+- 停止 watcher 后强制页面检查：输出 `失败 (CDP page check timed out)`、
+  `原因: allow_dialog_pending`，符合预期。
+- 恢复守护进程后再次 `status`，页面检查成功，弹窗被自动点击。
+
+测试：`npm test` → tests 66, pass 66, fail 0。

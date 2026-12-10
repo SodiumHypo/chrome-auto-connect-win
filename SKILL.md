@@ -85,7 +85,10 @@ dry-run：
 - `chrome.running` / `chrome.processes`
 - `endpoint.available` / `endpoint.wsEndpoint` / `endpoint.reason`
 - `uia.ok` / `uia.selected` / `uia.candidateCount` / `uia.permissionIssues`
-- `pages.checked` / `pages.problemCount` / `pages.problems`
+- `pages.checked` / `pages.reason` / `pages.problemCount` / `pages.problems`
+  - `reason=watcher_not_running`：没有 watcher 时默认跳过页面检查，避免新建 CDP
+    连接触发新弹窗；启动 watcher 或加 `--page-check` 才会执行。
+  - `reason=allow_dialog_pending`：页面检查超时且确实存在待点击弹窗。
 - `powershell.available`、`devtools.available`
 
 ## 退出码
@@ -101,10 +104,12 @@ dry-run：
 
 1. 先 `status --json`；若 `uia.ok` 为 false，根据 `uia.code`/`hint` 处理，不要重试点击。
 2. 若 `daemon.running` 为 false，启动 `start --no-connect`（除非明确需要自动连接）。
-3. 若需要确认弹窗确实存在，用 `once --dry-run --json`；不要只看进程状态。
-4. 若 `once` 返回 `no_chrome`，提示用户启动 Chrome；不要反复启动。
-5. 若返回 `permission_denied`，提示用户统一权限级别；不要尝试提权绕过。
-6. 流程结束后运行 `stop`，避免长期驻留。
+3. 若 `pages.reason=watcher_not_running`，不要当作故障：这是为避免只读诊断触发新弹窗
+   而跳过的页面检查；启动 watcher 或显式加 `--page-check`。
+4. 若需要确认弹窗确实存在，用 `once --dry-run --json`；不要只看进程状态。
+5. 若 `once` 返回 `no_chrome`，提示用户启动 Chrome；不要反复启动。
+6. 若返回 `permission_denied`，提示用户统一权限级别；不要尝试提权绕过。
+7. 流程结束后运行 `stop`，避免长期驻留。
 
 ## 可配置项
 

@@ -31,6 +31,7 @@ async function runStatus(options, deps = {}) {
 
   const daemonInspect = inspectPid(options.pidFile);
   const allowInspect = inspectPid(options.allowPidFile);
+  const watcherRunning = Boolean(daemonInspect.alive || allowInspect.alive);
 
   const report = {
     status: 'ok',
@@ -53,6 +54,9 @@ async function runStatus(options, deps = {}) {
       pid: allowInspect.record ? allowInspect.record.pid : null,
       record: allowInspect.record,
       pidFile: options.allowPidFile
+    },
+    watcher: {
+      running: watcherRunning
     }
   };
 
@@ -98,6 +102,11 @@ async function runStatus(options, deps = {}) {
       error: safeErrorMessage(chromeResult.error),
       code: chromeResult.error && chromeResult.error.code
     };
+  }
+
+  if (!watcherRunning && report.chrome.running) {
+    report.hint = '守护进程未运行：Chrome 的“允许远程调试”弹窗不会被自动点击。'
+      + '运行 "chrome-auto-connect-win start --no-connect" 启动自动点击，或使用 "once" 处理一次。';
   }
 
   if (endpointResult.ok) {
@@ -159,7 +168,11 @@ async function runStatus(options, deps = {}) {
     };
   }
 
-  if (!options.noPageCheck && report.endpoint.available) {
+  const pageCheckAllowed = !options.noPageCheck
+    && report.endpoint.available
+    && (watcherRunning || Boolean(options.pageCheck));
+
+  if (pageCheckAllowed) {
     try {
       const pages = await pageCheck(report.endpoint.wsEndpoint, { timeoutMs: 5000 });
       report.pages = {
@@ -171,19 +184,40 @@ async function runStatus(options, deps = {}) {
         problems: pages.problems
       };
     } catch (error) {
-      report.pages = {
+      const pages = {
         checked: true,
         ok: false,
         error: safeErrorMessage(error),
         code: error && error.code,
         hint: error && error.hint
       };
+      // A fresh CDP connection can itself trigger Chrome's "Allow remote
+      // debugging?" prompt. Re-probe only after a timeout so a pending
+      // permission dialog is reported as such instead of a generic failure.
+      if (pages.code === 'ws_timeout') {
+        try {
+          const pending = await probe(options);
+          if (pending && pending.ok && pending.selected) {
+            pages.reason = 'allow_dialog_pending';
+            pages.hint = '新的 CDP 连接正在等待“允许”弹窗；请运行 "chrome-auto-connect-win once" 或保持守护进程运行。';
+          }
+        } catch {
+          // Classification is best-effort; keep the original timeout error.
+        }
+      }
+      report.pages = pages;
     }
   } else {
-    report.pages = {
-      checked: false,
-      reason: options.noPageCheck ? '--no-page-check' : 'endpoint_unavailable'
-    };
+    const skipped = { checked: false };
+    if (options.noPageCheck) {
+      skipped.reason = '--no-page-check';
+    } else if (!report.endpoint.available) {
+      skipped.reason = 'endpoint_unavailable';
+    } else {
+      skipped.reason = 'watcher_not_running';
+      skipped.hint = '页面检查会新建 CDP 连接并触发新的“允许”弹窗；请先运行 start/allow，或加 --page-check 强制检查。';
+    }
+    report.pages = skipped;
   }
 
   return { exitCode: 0, report };

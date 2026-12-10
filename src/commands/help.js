@@ -11,6 +11,7 @@ const HELP_TEXT = `chrome-auto-connect-win - Windows 版 Chrome 远程调试确�
             默认在启动后通过 chrome-devtools 连接并列出页面；--no-connect 可跳过
   stop      停止守护进程和一次性监听
   status    查看守护进程、Chrome、DevTools 端点、UI Automation 和页面状态
+            默认仅在守护进程/监听运行时检查页面，避免自身新建连接触发新弹窗
   once      前台运行一次检测（可选 --dry-run），等待并点击或超时退出
   allow     后台运行一次性检测；--sync 等价于 once
   connect   只连接现有 DevTools 端点并执行 chrome-devtools list_pages
@@ -32,6 +33,7 @@ const HELP_TEXT = `chrome-auto-connect-win - Windows 版 Chrome 远程调试确�
   --click-cooldown <毫秒> 点击后的冷却时间，默认 2000
   --max-clicks <次数>    同一弹窗最多点击次数，默认 3
   --no-page-check        status/connect 跳过 CDP 页面检查
+  --page-check           status 强制检查页面（默认仅在 watcher 运行时检查）
   --probe                status 输出完整候选控件信息
   --json                 以 JSON 输出结果（stdout）
   --debug                调试日志级别

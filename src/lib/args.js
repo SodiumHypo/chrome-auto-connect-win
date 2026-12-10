@@ -29,6 +29,7 @@ const BOOLEAN_OPTIONS = new Map([
   ['--connect', 'connect'],
   ['--no-connect', 'noConnect'],
   ['--no-page-check', 'noPageCheck'],
+  ['--page-check', 'pageCheck'],
   ['--probe', 'probe'],
   ['--quiet', 'quiet'],
   ['--help', 'help'],
@@ -94,6 +95,7 @@ function createDefaultOptions() {
     connect: false,
     noConnect: false,
     noPageCheck: false,
+    pageCheck: false,
     probe: false,
     quiet: false,
     help: false,
@@ -312,6 +314,12 @@ function parseArgs(argv = process.argv.slice(2)) {
   }
   if (options.noPageCheck && !['status', 'connect'].includes(command)) {
     throw new UsageError('--no-page-check is only supported by the "status" and "connect" commands');
+  }
+  if (options.pageCheck && command !== 'status') {
+    throw new UsageError('--page-check is only supported by the "status" command');
+  }
+  if (options.pageCheck && options.noPageCheck) {
+    throw new UsageError('--page-check cannot be combined with --no-page-check');
   }
   if (options.probe && command !== 'status') {
     throw new UsageError('--probe is only supported by the "status" command');

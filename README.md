@@ -158,7 +158,7 @@ chrome-auto-connect-win start [--connect|--no-connect] [--foreground]
 ### `status`
 
 ```bash
-chrome-auto-connect-win status [--json] [--probe] [--no-page-check]
+chrome-auto-connect-win status [--json] [--probe] [--no-page-check|--page-check]
 ```
 
 报告包括：
@@ -168,7 +168,15 @@ chrome-auto-connect-win status [--json] [--probe] [--no-page-check]
 - `DevToolsActivePort` 是否存在、端口是否监听
 - PowerShell 和 UI Automation 可用性
 - 当前是否检测到确认弹窗（`--probe` 输出完整候选控件）
-- CDP `Target.getTargets` 页面检查结果（`--no-page-check` 跳过）
+- CDP `Target.getTargets` 页面检查结果
+
+页面检查会新建一个 CDP 连接，在 Chrome 的“每次连接确认”模式下可能触发新的“允许”弹窗。
+因此 `status` 默认只在守护进程或一次性监听运行时执行页面检查；没有 watcher 时报告
+`页面检查: 已跳过 (watcher_not_running)`，不会自行制造新弹窗。需要强制检查时使用
+`--page-check`，完全跳过时使用 `--no-page-check`。
+
+若页面检查超时，`status` 会再探测一次 UI Automation：如果此时存在“允许”弹窗，会报告
+`原因: allow_dialog_pending` 并提示运行 `once` 或启动守护进程，而不是笼统地报连接失败。
 
 ### `once` / `allow`
 
@@ -216,6 +224,7 @@ chrome-auto-connect-win connect [--no-page-check] [--devtools-command chrome-dev
 | `--foreground` | 关闭 | `start` 前台运行 |
 | `--connect` / `--no-connect` | 连接 | `start` 是否执行 chrome-devtools 连接 |
 | `--no-page-check` | 关闭 | `status`/`connect` 跳过页面检查 |
+| `--page-check` | 关闭 | `status` 强制页面检查（默认仅在 watcher 运行时检查） |
 | `--probe` | 关闭 | `status` 输出完整候选控件 |
 | `--json` | 关闭 | stdout 输出 JSON |
 | `--debug` / `--quiet` | 关闭 | 调试 / 安静日志级别 |
@@ -266,8 +275,9 @@ Chrome 136 起，远程调试的确认流程与旧版本不同；Chrome 144+ 提
 通过 `--user-data-dir` 或 `--port-file` 指向对应文件。
 
 > 页面检查本身会创建一个新的 CDP 连接；在 Chrome 的“每次连接确认”模式下，它也可能
-> 触发一次弹窗。`start` 的自动连接会跳过页面检查以减额外弹窗；独立 `connect`
-> 命令仍会按默认行为检查页面。
+> 触发一次弹窗。`start` 的自动连接会跳过页面检查以减少额外弹窗；独立 `connect`
+> 命令仍会按默认行为检查页面。`status` 默认在没有 watcher 运行时跳过页面检查，
+> 避免只读诊断命令自己制造弹窗；需要时可用 `--page-check` 强制检查。
 
 ## 权限与安全
 
@@ -324,6 +334,24 @@ chrome --version
 - 用 `status --probe` 查看 UIA 是否能枚举 Chrome 窗口和按钮。
 - 用 `--debug` 或查看 `daemon.log` 中的 `tick`/`clicked` 事件。
 - 若页面停留在 `about:blank` 等页面，Chrome 可能不会触发弹窗；先打开普通网页。
+- `status` 显示 `页面检查: 已跳过 (watcher_not_running)` 不是错误：没有 watcher 时
+  默认不新建 CDP 连接。启动 `start`/`allow`，或加 `--page-check` 强制检查。
+
+### 守护进程未运行 / 客户端连接卡住
+
+Chrome 的“允许远程调试”弹窗可能对每个新的 CDP 连接出现。若守护进程没有运行，
+客户端会一直等待，看起来像插件失效：
+
+```bash
+chrome-auto-connect-win status
+chrome-auto-connect-win start --no-connect
+```
+
+重启、注销或异常终止后守护进程不会自动恢复；`status` 会显示“未运行（发现陈旧的
+PID 文件）”并给出提示。需要开机自启时，请自行创建启动项或计划任务。
+
+如果 `status` 页面检查超时并显示 `原因: allow_dialog_pending`，说明新的 CDP 连接正在
+等待弹窗，运行 `chrome-auto-connect-win once` 点击一次即可放行当前连接。
 
 ### 权限不足 / `uia_access_denied`
 
@@ -359,8 +387,8 @@ chrome-auto-connect-win status
 
 ### Chrome 版本差异
 
-Chrome 的确认弹窗是自绘 UI，UIA 结构可能随版本变化。当前实现已在本机 Chrome 156
-的中文 UI 上验证；如果新版本改变按钮名称或层级，可通过 `--button`、`--title`
+Chrome 的确认弹窗是自绘 UI，UIA 结构可能随版本变化。当前实现已在本机 Chrome 156 和
+157 的中文 UI 上验证；如果新版本改变按钮名称或层级，可通过 `--button`、`--title`
 调整，并用 `status --probe` 查看实际控件信息。
 
 ## 退出码
