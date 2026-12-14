@@ -43,8 +43,8 @@ const HELP_TEXT = `chrome-auto-connect-win - Windows 版 Chrome 远程调试确�
   --state-dir <目录>     状态目录（PID、锁、配置、日志）
   --pid-file <路径>      守护进程 PID 文件
   --user-data-dir <目录> Chrome User Data 目录（用于定位 DevToolsActivePort）
-  --port-file <路径>     DevToolsActivePort 文件路径
-  --ps-path <路径>       powershell.exe 路径
+  --port-file <路径>     DevToolsActivePort 路径；默认自动检测 Chrome/Beta/Dev/Canary
+  --ps-path <路径>       PowerShell 路径；默认 powershell.exe，缺失时回退 pwsh.exe
   --ps-script <路径>     allow-clicker.ps1 路径
   --devtools-command <命令> chrome-devtools 命令名或路径
   -h, --help             显示帮助

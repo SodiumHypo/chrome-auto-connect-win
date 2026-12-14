@@ -13,8 +13,7 @@ const {
   getStateDir,
   getDefaultPidFile,
   getDefaultAllowPidFile,
-  getDefaultLogFile,
-  getDefaultPortFile
+  getDefaultLogFile
 } = require('./defaults');
 const { UsageError } = require('./errors');
 
@@ -356,11 +355,15 @@ function parseArgs(argv = process.argv.slice(2)) {
     options.logFile = path.resolve(options.logFile);
   }
 
+  if (options.userDataDir) {
+    options.userDataDir = path.resolve(options.userDataDir);
+  }
+
   options.allowPidFile = path.join(path.dirname(options.pidFile), 'allow.json');
 
-  if (!options.portFile) {
-    options.portFile = getDefaultPortFile(options.userDataDir ? path.resolve(options.userDataDir) : undefined);
-  } else {
+  // null means "auto-detect Chrome/Chrome Beta/Chrome Dev/Chrome Canary";
+  // inspectEndpoint resolves the actual DevToolsActivePort at runtime.
+  if (options.portFile) {
     options.portFile = path.resolve(options.portFile);
   }
 

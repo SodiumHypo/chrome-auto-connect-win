@@ -58,7 +58,7 @@ test('help and version do not require Chrome', async () => {
 
   const version = await runCli(['--version']);
   assert.equal(version.code, 0);
-  assert.match(version.stdout, /^chrome-auto-connect-win \d+\.\d+\.\d+/);
+  assert.equal(version.stdout.trim(), `chrome-auto-connect-win ${require('../package.json').version}`);
 
   const unknown = await runCli(['not-a-command']);
   assert.equal(unknown.code, 1);

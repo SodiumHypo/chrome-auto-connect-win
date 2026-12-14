@@ -22,7 +22,7 @@ async function runConnect(options, deps = {}) {
         error: endpoint.exists
           ? `DevTools 端点不可用: ${endpoint.reason || 'unknown'}`
           : `未找到 DevToolsActivePort: ${endpoint.path}`,
-        hint: '打开 chrome://inspect/#remote-debugging 并启用远程调试，或使用 --remote-debugging-port 启动 Chrome。'
+        hint: '打开 chrome://inspect/#remote-debugging 并启用远程调试。Chrome 136+ 默认 profile 下仅加 --remote-debugging-port 可能被忽略；可用 --port-file/--user-data-dir 指定通道或自定义 profile。'
       }
     };
   }

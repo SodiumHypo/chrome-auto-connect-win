@@ -71,13 +71,16 @@ function renderStatus(report) {
   const endpoint = report.endpoint || {};
   if (endpoint.available) {
     lines.push(`DevTools 端点: 可用 (${endpoint.wsEndpoint})`);
-    lines.push(`  端口文件: ${endpoint.path}`);
+    lines.push(`  端口文件: ${endpoint.path}${endpoint.channel ? ` [${endpoint.channel}]` : ''}`);
   } else if (endpoint.exists) {
     lines.push(`DevTools 端点: 不可用 (${endpoint.reason || 'unknown'})`);
-    lines.push(`  端口文件: ${endpoint.path}`);
+    lines.push(`  端口文件: ${endpoint.path}${endpoint.channel ? ` [${endpoint.channel}]` : ''}`);
     if (endpoint.error) lines.push(`  错误: ${endpoint.error}`);
   } else {
     lines.push(`DevTools 端点: 未找到 (${endpoint.path || 'DevToolsActivePort'})`);
+    if (Array.isArray(endpoint.candidates) && endpoint.candidates.length > 1) {
+      lines.push(`  已检查通道: ${endpoint.candidates.map((item) => item.channel).join(', ')}`);
+    }
   }
 
   const powershell = report.powershell || {};
@@ -85,7 +88,7 @@ function renderStatus(report) {
     lines.push(`PowerShell: ${powershell.path}${powershell.flavor ? ` (${powershell.flavor})` : ''}`);
     if (powershell.warning) lines.push(`  注意: ${powershell.warning}`);
   } else {
-    lines.push('PowerShell: 不可用（Windows PowerShell 5.1 是必需的）');
+    lines.push('PowerShell: 不可用（需要 Windows PowerShell 5.1 或 PowerShell 7）');
   }
 
   const uia = report.uia || {};

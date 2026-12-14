@@ -59,6 +59,9 @@ $intervalMs = [int]$cfg.intervalMs
 $clickCooldownMs = [int]$cfg.clickCooldownMs
 $maxClicks = [int]$cfg.maxClicksPerDialog
 $clickResetMs = [int]$cfg.clickResetMs
+# Chrome dismisses the consent dialog asynchronously; the button can remain
+# visible through UIA for around two seconds after Invoke() succeeds.
+$postClickSettleMs = 3000
 
 if ($timeoutMs -lt 0) { $timeoutMs = 0 }
 if ($intervalMs -lt 50) { $intervalMs = 50 }
@@ -436,7 +439,28 @@ while ($true) {
                 elapsedMs = [int]$elapsed
             }
             if (-not $follow) { exit 0 }
-            Start-Sleep -Milliseconds $clickCooldownMs
+
+            # Wait for the same dialog to disappear before considering another
+            # click. Without this, the next tick can double-click a dialog that
+            # is still fading out after the first successful Invoke().
+            $settleUntil = (Get-Date).AddMilliseconds($postClickSettleMs)
+            while ((Get-Date) -lt $settleUntil) {
+                Start-Sleep -Milliseconds $intervalMs
+                $currentProcesses = @(Get-ChromeProcesses)
+                if ($currentProcesses.Count -eq 0) { break }
+
+                $stillVisible = $false
+                foreach ($current in @(Get-AllowCandidates $currentProcesses)) {
+                    if ($current.dialogKey -eq $selected.dialogKey) {
+                        $stillVisible = $true
+                        break
+                    }
+                }
+                if (-not $stillVisible) { break }
+            }
+            if ($clickCooldownMs -gt $postClickSettleMs) {
+                Start-Sleep -Milliseconds ($clickCooldownMs - $postClickSettleMs)
+            }
             continue
         }
 

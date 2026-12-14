@@ -7,12 +7,33 @@ const readline = require('readline');
 const { spawn: nodeSpawn } = require('child_process');
 const { CacError } = require('./errors');
 const { DEFAULT_CLICK_RESET_MS } = require('./defaults');
+const { resolvePowerShell } = require('./chrome');
 const { killProcessTree } = require('./process');
 
 const DEFAULT_PS_SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'allow-clicker.ps1');
 
 function resolvePsPath(explicitPath) {
   return explicitPath || process.env.CAC_WIN_PS_PATH || 'powershell.exe';
+}
+
+async function resolvePsPathForOptions(options = {}, deps = {}) {
+  const explicit = options.psPath || process.env.CAC_WIN_PS_PATH || null;
+  const resolved = await resolvePowerShell(explicit, { execFile: deps.execFile });
+  if (resolved) return resolved.path;
+
+  if (explicit) {
+    throw new CacError(`PowerShell not found: ${explicit}`, {
+      code: 'ps_not_found',
+      exitCode: 3,
+      hint: 'Check --ps-path, or install Windows PowerShell 5.1 / PowerShell 7 (pwsh.exe).'
+    });
+  }
+
+  throw new CacError('Windows PowerShell 5.1 or PowerShell 7 (pwsh.exe) is required.', {
+    code: 'ps_unavailable',
+    exitCode: 3,
+    hint: 'Install Windows PowerShell 5.1 or PowerShell 7 and make sure it is on PATH.'
+  });
 }
 
 function resolvePsScript(explicitPath) {
@@ -70,7 +91,12 @@ function parseEventLines(lines) {
 }
 
 function runWatcher(config, options = {}) {
-  const psPath = resolvePsPath(options.psPath);
+  return resolvePsPathForOptions({ psPath: options.psPath }, options)
+    .then((psPath) => runWatcherWithPath(config, { ...options, psPath }));
+}
+
+function runWatcherWithPath(config, options = {}) {
+  const psPath = options.psPath;
   const psScript = resolvePsScript(options.psScript);
   const spawnImpl = options.spawnImpl || nodeSpawn;
   const env = { ...process.env, ...(options.env || {}) };
@@ -82,6 +108,7 @@ function runWatcher(config, options = {}) {
   if (!fs.existsSync(psScript)) {
     return Promise.reject(new CacError(`PowerShell helper script not found: ${psScript}`, {
       code: 'ps_script_missing',
+      exitCode: 3,
       hint: 'Reinstall the package or pass --ps-script with a valid path.'
     }));
   }
@@ -91,7 +118,8 @@ function runWatcher(config, options = {}) {
     configFile = writeConfigFile(config, { tempRoot: options.tempRoot });
   } catch (error) {
     return Promise.reject(new CacError(`Unable to write the PowerShell configuration file: ${error.message}`, {
-      code: 'ps_config_failed'
+      code: 'ps_config_failed',
+      exitCode: 3
     }));
   }
 
@@ -131,7 +159,8 @@ function runWatcher(config, options = {}) {
     } catch (error) {
       finish(null, new CacError(`Unable to start PowerShell (${psPath}): ${error.message}`, {
         code: 'ps_spawn_failed',
-        hint: 'Install Windows PowerShell 5.1 or pass --ps-path with the full path to powershell.exe.'
+        exitCode: 3,
+        hint: 'Install Windows PowerShell 5.1 / PowerShell 7 or pass --ps-path with a valid executable.'
       }));
       return;
     }
@@ -164,6 +193,7 @@ function runWatcher(config, options = {}) {
     child.on('error', (error) => {
       finish(null, new CacError(`PowerShell failed to start: ${error.message}`, {
         code: 'ps_spawn_failed',
+        exitCode: 3,
         hint: 'Check --ps-path and Windows execution policy.'
       }));
     });
@@ -325,6 +355,7 @@ module.exports = {
   safeRemoveDir,
   parseEventLines,
   killProcessTree,
+  resolvePsPathForOptions,
   runWatcher,
   mapWatcherResult,
   runOnce,

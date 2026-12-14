@@ -14,7 +14,8 @@ const {
   runWatcher,
   mapWatcherResult,
   runOnce,
-  runProbe
+  runProbe,
+  resolvePsPathForOptions
 } = require('../src/lib/uia');
 
 const MOCK_PS = path.join(__dirname, 'fixtures', 'mock-watcher.ps1');
@@ -176,4 +177,40 @@ test('runWatcher watchdog kills a follow watcher that never exits', async () => 
   });
   assert.equal(result.timedOut, true);
   assert.equal(result.exitCode, 3);
+});
+
+test('resolvePsPathForOptions falls back to pwsh and rejects unavailable shells', async () => {
+  const previous = process.env.CAC_WIN_PS_PATH;
+  delete process.env.CAC_WIN_PS_PATH;
+
+  const missing = () => {
+    const error = new Error('not found');
+    error.code = 'ENOENT';
+    return error;
+  };
+  const pwshOnly = async (file, args) => {
+    assert.equal(file, 'where.exe');
+    if (args[0] === 'pwsh.exe') {
+      return { stdout: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe\r\n' };
+    }
+    throw missing();
+  };
+
+  try {
+    const resolved = await resolvePsPathForOptions({ psPath: null }, { execFile: pwshOnly });
+    assert.match(resolved, /pwsh\.exe$/);
+
+    await assert.rejects(
+      () => resolvePsPathForOptions({ psPath: 'C:\\missing\\powershell.exe' }, { execFile: pwshOnly }),
+      (error) => error.code === 'ps_not_found' && error.exitCode === 3
+    );
+
+    await assert.rejects(
+      () => resolvePsPathForOptions({ psPath: null }, { execFile: async () => { throw missing(); } }),
+      (error) => error.code === 'ps_unavailable' && error.exitCode === 3
+    );
+  } finally {
+    if (previous === undefined) delete process.env.CAC_WIN_PS_PATH;
+    else process.env.CAC_WIN_PS_PATH = previous;
+  }
 });

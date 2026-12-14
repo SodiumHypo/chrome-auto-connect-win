@@ -1,9 +1,12 @@
 'use strict';
 
+const fs = require('fs');
 const {
   APP_NAME,
   getDaemonLockFile,
-  getAllowLockFile
+  getAllowLockFile,
+  getDaemonConfigFile,
+  getAllowConfigFile
 } = require('../lib/defaults');
 const {
   inspectPidFile,
@@ -39,6 +42,9 @@ async function runStopCommand(options, deps = {}) {
   const inspect = deps.inspectPidFile || inspectPidFile;
   const kill = deps.killProcessTree || killProcessTree;
   const remove = deps.removePidFile || removePidFile;
+  const removeFile = deps.removeFile || ((file) => {
+    try { fs.unlinkSync(file); } catch { /* ignore */ }
+  });
 
   const targets = [
     {
@@ -112,6 +118,14 @@ async function runStopCommand(options, deps = {}) {
         try { remove(target.lockFile); } catch { /* ignore */ }
       }
     }
+  }
+
+  // taskkill /F does not let the daemon run its exit handlers, so the
+  // daemon/allow config files written at start time would otherwise linger
+  // in the state directory.
+  if (!options.dryRun) {
+    removeFile(getDaemonConfigFile(options.stateDir));
+    removeFile(getAllowConfigFile(options.stateDir));
   }
 
   const exitCode = result.failed.length > 0 ? 1 : 0;

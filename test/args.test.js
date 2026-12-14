@@ -49,6 +49,12 @@ test('repeatable and comma-separated localized options replace defaults', () => 
   assert.deepEqual(options.processNames, ['chrome', 'chrome-beta']);
 });
 
+test('port file defaults to auto-detection and honors explicit paths', () => {
+  assert.equal(parseArgs(['status']).options.portFile, null);
+  const explicit = parseArgs(['status', '--port-file', 'profile/DevToolsActivePort']).options.portFile;
+  assert.equal(explicit, path.resolve('profile/DevToolsActivePort'));
+});
+
 test('state directory rewrites default pid/log/allow paths', () => {
   const stateDir = path.join(process.cwd(), '.test-state');
   const { options } = parseArgs(['status', '--state-dir', stateDir]);

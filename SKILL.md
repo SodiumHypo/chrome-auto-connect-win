@@ -11,9 +11,9 @@ Windows 上连接已运行的 Chrome，并自动处理“要允许远程调试�
 
 ## 前置条件
 
-- Windows 10/11、Node.js >= 22、Windows PowerShell 5.1
-- Chrome 已启用远程调试（`chrome://inspect/#remote-debugging`），并写入
-  `%LOCALAPPDATA%\Google\Chrome\User Data\DevToolsActivePort`
+- Windows 10/11、Node.js >= 22、Windows PowerShell 5.1（缺失时自动回退 PowerShell 7）
+- Chrome 已启用远程调试（`chrome://inspect/#remote-debugging`），并写入对应通道的
+  `DevToolsActivePort`（stable/Beta/Dev/Canary 自动检测）
 - 终端与 Chrome 使用相同的权限级别（通常都不要管理员）
 
 ## 推荐流程

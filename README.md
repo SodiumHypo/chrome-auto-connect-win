@@ -20,14 +20,14 @@ Windows 版 Chrome 远程调试确认弹窗自动点击工具，是
 4. 提供 `start`、`stop`、`status`、`once`、`allow`、`connect` 命令。
 5. 保留 macOS 原项目的 `status`、`start`、`allow` 命令和兼容 bin 名称。
 6. 可选通过 `chrome-devtools` CLI 自动连接并执行 `list_pages`。
-7. 零运行时 npm 依赖：使用 Node.js 内置 WebSocket 和 Windows PowerShell 5.1 的
-   UI Automation。
+7. 零运行时 npm 依赖：使用 Node.js 内置 WebSocket 和 Windows PowerShell 的
+   UI Automation（优先 5.1，精简系统缺失时回退 PowerShell 7）。
 
 ## 与 macOS 原项目的差异
 
 | 项目 | macOS 原项目 | Windows 移植版 |
 |------|--------------|----------------|
-| 弹窗点击 | AppleScript / System Events | PowerShell 5.1 + .NET UI Automation |
+| 弹窗点击 | AppleScript / System Events | Windows PowerShell 5.1 / PowerShell 7 回退 + .NET UI Automation |
 | 系统权限 | 需要“辅助功能”权限 | 需要与 Chrome 相同的完整性级别（UIPI），通常不需要管理员 |
 | 包名 | `chrome-auto-connect` | `chrome-auto-connect-win` |
 | bin | `chrome-auto-connect` | `chrome-auto-connect-win`，并额外提供兼容名 `chrome-auto-connect` |
@@ -47,9 +47,12 @@ Windows 版 Chrome 远程调试确认弹窗自动点击工具，是
 - Windows 10/11（x64 / arm64）
 - Node.js >= 22（使用内置 `WebSocket`）
 - Windows PowerShell 5.1（`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`，
-  Windows 自带）。PowerShell 7 可能没有 `UIAutomationClient`，本工具优先使用 5.1。
-- Google Chrome 136+；推荐 Chrome 144+，其 `chrome://inspect/#remote-debugging`
-  开关会持久化远程调试设置。
+  Windows 自带）优先；精简 Windows 镜像删除 5.1 时自动回退到 PowerShell 7
+  （`pwsh.exe`）。回退需要 .NET Framework 4.x 的 `UIAutomationClient`（Windows 10/11
+  默认自带），可用 `status` 查看实际使用的 shell。
+- Google Chrome 136+（stable / Beta / Dev / Canary 均可）；推荐 Chrome 144+，其
+  `chrome://inspect/#remote-debugging` 开关会持久化远程调试设置。默认自动检测各通道的
+  `DevToolsActivePort`。
 - 可选：`chrome-devtools` CLI（来自 `chrome-devtools-mcp`），仅 `start` 的自动连接和
   `connect` 命令需要。
 
@@ -73,7 +76,7 @@ npm 包页面：https://www.npmjs.com/package/chrome-auto-connect-win
 
 ```bash
 npm pack
-npm install -g ./chrome-auto-connect-win-1.0.0.tgz
+npm install -g ./chrome-auto-connect-win-1.2.0.tgz
 chrome-auto-connect-win --version
 ```
 
@@ -83,7 +86,7 @@ chrome-auto-connect-win --version
 mkdir C:\temp\cac-win-test
 cd C:\temp\cac-win-test
 npm init -y
-npm install D:\path\to\chrome-auto-connect-win-1.0.0.tgz
+npm install D:\path\to\chrome-auto-connect-win-1.2.0.tgz
 npx chrome-auto-connect-win --help
 ```
 
@@ -232,9 +235,9 @@ chrome-auto-connect-win connect [--no-page-check] [--devtools-command chrome-dev
 | `--log-file <路径>` | 状态目录下 | 守护进程日志 |
 | `--state-dir <目录>` | `%LOCALAPPDATA%\chrome-auto-connect-win` | PID、锁、配置、日志目录 |
 | `--pid-file <路径>` | 状态目录/daemon.json | 守护进程 PID 文件 |
-| `--user-data-dir <目录>` | 默认 Chrome User Data | 定位 `DevToolsActivePort` |
-| `--port-file <路径>` | User Data/DevToolsActivePort | 直接指定端口文件 |
-| `--ps-path <路径>` | `powershell.exe` | PowerShell 可执行文件 |
+| `--user-data-dir <目录>` | 自动 | 只检查该 profile 下的 `DevToolsActivePort` |
+| `--port-file <路径>` | 自动检测 | 依次检查 Chrome / Chrome Beta / Chrome Dev / Chrome Canary，并选择端口实际在监听的文件 |
+| `--ps-path <路径>` | 自动 | 优先 `powershell.exe`，缺失时回退 `pwsh.exe` |
 | `--ps-script <路径>` | 包内 `allow-clicker.ps1` | UIA 助手脚本 |
 | `--devtools-command <命令>` | `chrome-devtools` | chrome-devtools CLI |
 | `-h, --help` / `-v, --version` | — | 帮助 / 版本 |
@@ -242,8 +245,8 @@ chrome-auto-connect-win connect [--no-page-check] [--devtools-command chrome-dev
 ## 工作原理
 
 1. Node CLI 解析命令并管理守护进程、PID 文件、锁文件和日志。
-2. 守护进程启动 Windows PowerShell 5.1，加载
-   `scripts/allow-clicker.ps1` 和 `scripts/uia-matcher.ps1`。
+2. 守护进程启动 PowerShell（优先 Windows PowerShell 5.1，缺失时回退 PowerShell 7），
+   加载 `scripts/allow-clicker.ps1` 和 `scripts/uia-matcher.ps1`。
 3. PowerShell 通过 `System.Windows.Automation`：
    - 按 PID 枚举 Chrome 顶层窗口；
    - 查找 `ControlType.Button` 且名称等于 `Allow` / `允许` 的控件；
@@ -251,8 +254,8 @@ chrome-auto-connect-win connect [--no-page-check] [--devtools-command chrome-dev
    - 排除 Document 内的普通网页按钮、offscreen 控件和 disabled 控件；
    - 使用 `InvokePattern.Invoke()` 点击，必要时回退到 `LegacyIAccessiblePattern`。
 4. 事件以 UTF-8 JSON Lines 输出给 Node；Node 负责结果映射、日志和退出码。
-5. 同一弹窗有冷却和最大点击次数限制，避免重复点击；点击后弹窗消失则由下一轮
-   枚举自然清理。
+5. 同一弹窗有冷却和最大点击次数限制，避免重复点击；点击后会在最多 3 秒内确认弹窗
+   已消失，再允许下一次点击，避免 Chrome 自绘弹窗淡出期间被重复点击。
 
 中文字符串不写入 `.ps1` 源码（Windows PowerShell 5.1 会按系统 ANSI 代码页解析无 BOM
 脚本），而是由 Node 以 UTF-8 JSON 配置传入；PowerShell 5.1 以 `-Encoding UTF8`
@@ -266,13 +269,22 @@ Chrome 136 起，远程调试的确认流程与旧版本不同；Chrome 144+ 提
 1. 打开 `chrome://inspect/#remote-debugging`。
 2. 启用“允许远程调试 / Allow remote debugging for this browser instance”。
 3. 重启 Chrome。设置会保存在 `Local State` 中，Chrome 随后自动监听端口（默认 9222）
-   并写入 `%LOCALAPPDATA%\Google\Chrome\User Data\DevToolsActivePort`。
+   并写入对应通道的 `DevToolsActivePort`：
+   - stable：`%LOCALAPPDATA%\Google\Chrome\User Data\DevToolsActivePort`
+   - Beta：`%LOCALAPPDATA%\Google\Chrome Beta\User Data\DevToolsActivePort`
+   - Dev：`%LOCALAPPDATA%\Google\Chrome Dev\User Data\DevToolsActivePort`
+   - Canary：`%LOCALAPPDATA%\Google\Chrome SxS\User Data\DevToolsActivePort`
+
+   本工具默认按上述顺序自动检测，并跳过端口未监听的陈旧文件；自定义 profile 可用
+   `--user-data-dir` 或 `--port-file` 指定。
 4. 启动 `chrome-auto-connect-win start`。当新的 CDP 客户端连接时，Chrome 可能弹出
    每次连接的确认对话框，守护进程会自动点击“允许”。
 
 也可以使用 `--remote-debugging-port` 启动 Chrome，但不同 Chrome 版本/配置下不一定
-触发同样的确认弹窗；本工具的检测逻辑只在弹窗实际出现时生效。使用自定义 profile 时，
-通过 `--user-data-dir` 或 `--port-file` 指向对应文件。
+触发同样的确认弹窗。Chrome Beta 160 在全新默认 profile 下仅加
+`--remote-debugging-port` 不会监听端口、也不会弹窗；必须先开启
+`chrome://inspect/#remote-debugging` 开关并重启 Chrome。本工具的检测逻辑只在弹窗
+实际出现时生效。
 
 > 页面检查本身会创建一个新的 CDP 连接；在 Chrome 的“每次连接确认”模式下，它也可能
 > 触发一次弹窗。`start` 的自动连接会跳过页面检查以减少额外弹窗；独立 `connect`
@@ -285,8 +297,8 @@ Chrome 136 起，远程调试的确认流程与旧版本不同；Chrome 144+ 提
   会被拒绝。若 Chrome 以管理员身份运行，请在同样以管理员身份运行的终端中使用本工具；
   若 Chrome 以普通用户运行，不要以管理员终端运行本工具（可能读不到 Chrome 窗口）。
 - 正常使用**不需要管理员权限**。
-- `powershell.exe` 仅以子进程参数 `-NoProfile -NonInteractive -ExecutionPolicy Bypass
-  -File` 执行包内脚本；不会修改系统或用户的 ExecutionPolicy。
+- `powershell.exe` / `pwsh.exe` 仅以子进程参数 `-NoProfile -NonInteractive
+  -ExecutionPolicy Bypass -File` 执行包内脚本；不会修改系统或用户的 ExecutionPolicy。
 - 企业策略、EDR、屏幕锁定时 UIA 可能被阻止；此时 `status` 会报告
   `permission_denied`，工具不会绕过任何安全策略。
 - 本工具只点击标题匹配的确认弹窗中的“允许 / Allow”按钮，不会修改 Chrome 可执行文件、
@@ -295,20 +307,26 @@ Chrome 136 起，远程调试的确认流程与旧版本不同；Chrome 144+ 提
 
 ## 已知限制与边界情况
 
-当前版本只在“Windows 11 + Chrome 156 中文 UI + Windows PowerShell 5.1 + 普通用户权限”
-组合下做过真实点击验证。以下场景尚未完成真实环境验证，行为可能随系统、Chrome 版本或
-企业策略变化；遇到问题请在本仓库提 issue：
+已验证的边界：
+
+- Windows 10/11；
+- Chrome stable 与 Beta 通道，中英文 UI；
+- Windows PowerShell 5.1，以及精简镜像上的 PowerShell 7 回退；
+- 英文/中文按钮匹配、多 Chrome 窗口、守护进程自动点击、`start`/`status`/`stop`、
+  重复启动拒绝、无 Chrome、无弹窗超时、点击后挂起的 CDP 连接恢复。
+
+以下场景尚未完成真实环境验证，行为可能随系统、Chrome 版本或企业策略变化；遇到问题
+请在本仓库提 issue：
 https://github.com/SodiumHypo/chrome-auto-connect-win/issues
 
-- **英文 Chrome UI**：`Allow` / `Allow remote debugging?` 已由 PowerShell 匹配测试覆盖，
-  但未触发真实英文弹窗。
 - **权限级别不一致**：若 Chrome 以管理员身份运行而终端是普通用户，UI Automation 可能
   返回 `permission_denied`（退出码 3）。请统一终端与 Chrome 的权限级别；本工具不会提权，
   也不会绕过 Windows UIPI。
-- **多个 Chrome 窗口 / 多个弹窗**：实现会枚举所有 Chrome 进程窗口并逐个匹配，但尚未
-  构造真实的多窗口、多弹窗矩阵；极端情况下可能只处理先匹配到的弹窗。
-- **Chrome 136–155**：仅在 Chrome 156 验证。Chrome 的确认弹窗是自绘 UI，UIA 结构可能
-  随版本变化；可通过 `--button`、`--title` 和 `status --probe` 适配。
+- **Chrome 版本差异**：已在 Chrome stable 156/157 与 Chrome Beta 160 验证；更早或更高
+  版本若改变自绘弹窗的 UIA 结构，可能需要调整 `--button` / `--title`，可用
+  `status --probe` 诊断。
+- **同一窗口堆叠多个弹窗**：已验证两个 Chrome 窗口同时存在时能点击目标弹窗；尚未构造
+  同一窗口内多个确认弹窗同时出现的矩阵。
 - **`chrome-devtools` 自动连接**：`start` 的 `chrome-devtools list_pages` 路径目前仅用
   mock 验证；真实 CLI 需安装 `chrome-devtools-mcp@latest` 后手工确认。
 - **企业策略 / EDR / 锁屏**：UI Automation 可能被策略阻止；工具会报告错误，不会绕过
@@ -382,14 +400,16 @@ chrome-auto-connect-win status
 
 ### PowerShell 7 报 `uia_unavailable`
 
-安装/启用 Windows PowerShell 5.1（Windows 10/11 自带），或通过
-`--ps-path C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` 指定。
+本工具优先使用 Windows PowerShell 5.1；精简 Windows 镜像删除 5.1 时会自动回退到
+PowerShell 7（`pwsh.exe`）。回退依赖 .NET Framework 4.x 的 `UIAutomationClient`
+（Windows 10/11 默认自带）。如果 `status` 仍显示 `uia_unavailable`，用 `--ps-path`
+显式指定可用的 PowerShell，或安装/启用 Windows PowerShell 5.1。
 
 ### Chrome 版本差异
 
-Chrome 的确认弹窗是自绘 UI，UIA 结构可能随版本变化。当前实现已在本机 Chrome 156 和
-157 的中文 UI 上验证；如果新版本改变按钮名称或层级，可通过 `--button`、`--title`
-调整，并用 `status --probe` 查看实际控件信息。
+Chrome 的确认弹窗是自绘 UI，UIA 结构可能随版本变化。当前实现已在 Chrome stable
+156/157 与 Chrome Beta 160 的中英文 UI 上验证；如果新版本改变按钮名称或层级，可通过
+`--button`、`--title` 调整，并用 `status --probe` 查看实际控件信息。
 
 ## 退出码
 
@@ -412,7 +432,6 @@ npm pack
 
 测试使用 `test/fixtures/mock-watcher.ps1` 模拟 PowerShell 桥接，覆盖点击、dry-run、
 无 Chrome、超时、权限错误、守护进程重复启动/停止、后台一次性监听和中英文匹配。
-真实 Chrome 验证记录见 [docs/windows-validation.md](docs/windows-validation.md)。
 
 ## MCP 环境提示
 

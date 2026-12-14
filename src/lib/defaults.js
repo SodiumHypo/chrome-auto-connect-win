@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const pkg = require('../../package.json');
@@ -61,8 +62,48 @@ function getAllowLockFile(stateDir) {
   return path.join(stateDir || getStateDir(), 'allow.lock');
 }
 
+// Chrome channels install side by side and each keeps its own profile. The
+// stable channel is preferred, but users commonly run Beta/Dev/Canary while
+// debugging a Chrome release, so status/connect must look beyond the stable
+// DevToolsActivePort path.
+const CHROME_CHANNELS = [
+  { channel: 'stable', dirName: 'Chrome' },
+  { channel: 'beta', dirName: 'Chrome Beta' },
+  { channel: 'dev', dirName: 'Chrome Dev' },
+  { channel: 'canary', dirName: 'Chrome SxS' }
+];
+
 function getUserDataDir() {
   return path.join(getLocalAppData(), 'Google', 'Chrome', 'User Data');
+}
+
+function getChromeUserDataDirs() {
+  return CHROME_CHANNELS.map(({ channel, dirName }) => ({
+    channel,
+    userDataDir: path.join(getLocalAppData(), 'Google', dirName, 'User Data')
+  }));
+}
+
+function getPortFileCandidates(userDataDir) {
+  if (userDataDir) {
+    const resolved = path.resolve(userDataDir);
+    return [{
+      channel: 'custom',
+      userDataDir: resolved,
+      path: path.join(resolved, 'DevToolsActivePort')
+    }];
+  }
+  return getChromeUserDataDirs().map(({ channel, userDataDir: dir }) => ({
+    channel,
+    userDataDir: dir,
+    path: path.join(dir, 'DevToolsActivePort')
+  }));
+}
+
+function findDefaultPortFileCandidates(userDataDir) {
+  const candidates = getPortFileCandidates(userDataDir);
+  const found = candidates.find((candidate) => fs.existsSync(candidate.path));
+  return found || candidates[0];
 }
 
 function getDefaultPortFile(userDataDir) {
@@ -91,6 +132,10 @@ module.exports = {
   getAllowLogFile,
   getAllowConfigFile,
   getAllowLockFile,
+  CHROME_CHANNELS,
   getUserDataDir,
+  getChromeUserDataDirs,
+  getPortFileCandidates,
+  findDefaultPortFileCandidates,
   getDefaultPortFile
 };

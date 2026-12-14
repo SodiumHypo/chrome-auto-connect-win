@@ -6,7 +6,7 @@ const path = require('path');
 const { execFile: nodeExecFile } = require('child_process');
 const { promisify } = require('util');
 const { CacError } = require('./errors');
-const { getDefaultPortFile } = require('./defaults');
+const { getDefaultPortFile, getPortFileCandidates } = require('./defaults');
 
 const execFileAsync = promisify(nodeExecFile);
 
@@ -128,32 +128,91 @@ function isPortListening(port, options = {}) {
   });
 }
 
+function buildEndpointCandidates(options = {}) {
+  if (options.portFile) {
+    return [{
+      channel: 'explicit',
+      path: options.portFile
+    }];
+  }
+  if (options.userDataDir) {
+    return getPortFileCandidates(options.userDataDir);
+  }
+  return getPortFileCandidates();
+}
+
+function publicCandidates(candidates) {
+  return candidates.map((candidate) => ({
+    channel: candidate.channel,
+    path: candidate.path
+  }));
+}
+
 async function inspectEndpoint(options = {}) {
-  const portFile = options.portFile || getDefaultPortFile(options.userDataDir);
-  let parsed;
-  try {
-    parsed = readDevToolsActivePort(portFile);
-  } catch (error) {
+  const candidates = buildEndpointCandidates(options);
+  const candidateSummary = publicCandidates(candidates);
+  let firstExisting = null;
+  let firstInvalid = null;
+
+  for (const candidate of candidates) {
+    let parsed;
+    try {
+      parsed = readDevToolsActivePort(candidate.path);
+    } catch (error) {
+      if (!firstInvalid) firstInvalid = { candidate, error };
+      continue;
+    }
+
+    if (!parsed.exists) continue;
+
+    const base = {
+      ...parsed,
+      channel: candidate.channel,
+      userDataDir: candidate.userDataDir,
+      candidates: candidateSummary
+    };
+    if (!firstExisting) firstExisting = base;
+
+    const listening = await isPortListening(parsed.port, { timeoutMs: options.timeoutMs });
+    if (listening) {
+      return {
+        ...base,
+        listening: true,
+        available: true,
+        reason: 'ok'
+      };
+    }
+  }
+
+  if (firstExisting) {
     return {
-      exists: fs.existsSync(portFile),
+      ...firstExisting,
+      listening: false,
       available: false,
-      path: portFile,
-      reason: 'invalid',
-      error: error.message
+      reason: 'stale',
+      stale: true
     };
   }
 
-  if (!parsed.exists) {
-    return { ...parsed, reason: 'missing' };
+  if (firstInvalid) {
+    return {
+      exists: true,
+      available: false,
+      path: firstInvalid.candidate.path,
+      channel: firstInvalid.candidate.channel,
+      candidates: candidateSummary,
+      reason: 'invalid',
+      error: firstInvalid.error.message
+    };
   }
 
-  const listening = await isPortListening(parsed.port, { timeoutMs: options.timeoutMs });
   return {
-    ...parsed,
-    listening,
-    available: listening,
-    reason: listening ? 'ok' : 'stale',
-    stale: !listening
+    exists: false,
+    available: false,
+    path: candidates[0].path,
+    channel: candidates[0].channel,
+    candidates: candidateSummary,
+    reason: 'missing'
   };
 }
 
@@ -202,30 +261,48 @@ async function checkDevtoolsCli(command = 'chrome-devtools', options = {}) {
   };
 }
 
-async function checkPowerShell(explicitPath, options = {}) {
-  if (explicitPath) {
-    const resolved = await findExecutable(explicitPath, options);
+async function resolvePowerShell(explicitPath, options = {}) {
+  const requested = explicitPath || process.env.CAC_WIN_PS_PATH || null;
+  if (requested) {
+    const resolved = await findExecutable(requested, options);
     return resolved
-      ? { available: true, path: resolved, explicit: true }
-      : { available: false, path: explicitPath, explicit: true };
+      ? { path: resolved, flavor: 'explicit', explicit: true }
+      : null;
   }
 
   const windowsPowerShell = await findExecutable('powershell.exe', options);
   if (windowsPowerShell) {
-    return { available: true, path: windowsPowerShell, flavor: 'windows-powershell' };
+    return { path: windowsPowerShell, flavor: 'windows-powershell' };
   }
 
+  // Windows PowerShell 5.1 may be absent from trimmed Windows images. Only
+  // fall back when the user did not pin --ps-path. PowerShell 7 can load the
+  // .NET Framework UIAutomationClient when .NET Framework 4.x is installed.
   const pwsh = await findExecutable('pwsh.exe', options);
   if (pwsh) {
     return {
-      available: true,
       path: pwsh,
       flavor: 'pwsh',
-      warning: 'PowerShell 7 may not include UIAutomationClient. Windows PowerShell 5.1 is recommended.'
+      fallback: true,
+      warning: '未找到 Windows PowerShell 5.1，已回退到 PowerShell 7；UI Automation 需要 .NET Framework 4.x 的 UIAutomationClient。'
     };
   }
 
-  return { available: false, path: null };
+  return null;
+}
+
+async function checkPowerShell(explicitPath, options = {}) {
+  const requested = explicitPath || process.env.CAC_WIN_PS_PATH || null;
+  const resolved = await resolvePowerShell(explicitPath, options);
+  if (resolved) {
+    return { available: true, ...resolved };
+  }
+
+  return {
+    available: false,
+    path: requested,
+    explicit: Boolean(requested)
+  };
 }
 
 module.exports = {
@@ -235,8 +312,10 @@ module.exports = {
   parseDevToolsActivePort,
   readDevToolsActivePort,
   isPortListening,
+  buildEndpointCandidates,
   inspectEndpoint,
   findExecutable,
   checkDevtoolsCli,
+  resolvePowerShell,
   checkPowerShell
 };

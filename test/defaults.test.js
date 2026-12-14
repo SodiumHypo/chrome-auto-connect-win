@@ -34,3 +34,17 @@ test('custom Chrome user data directory changes the port file', () => {
   assert.equal(defaults.getDefaultPortFile(custom), path.join(custom, 'DevToolsActivePort'));
   assert.match(defaults.getDefaultPortFile(), /Google[\\/]Chrome[\\/]User Data[\\/]DevToolsActivePort$/);
 });
+
+test('Chrome channel candidates cover stable, beta, dev and canary', () => {
+  const candidates = defaults.getPortFileCandidates();
+  assert.deepEqual(candidates.map((item) => item.channel), ['stable', 'beta', 'dev', 'canary']);
+  assert.match(candidates[0].path, /Google[\\/]Chrome[\\/]User Data[\\/]DevToolsActivePort$/);
+  assert.ok(candidates[1].path.includes('Chrome Beta'));
+  assert.ok(candidates[2].path.includes('Chrome Dev'));
+  assert.ok(candidates[3].path.includes('Chrome SxS'));
+
+  const custom = defaults.getPortFileCandidates(path.join(process.cwd(), 'profile'));
+  assert.equal(custom.length, 1);
+  assert.equal(custom[0].channel, 'custom');
+  assert.equal(custom[0].path, path.join(process.cwd(), 'profile', 'DevToolsActivePort'));
+});

@@ -84,18 +84,46 @@ test('stop --dry-run reports without killing or removing', async () => {
   };
   let killed = 0;
   let removed = 0;
+  let removedFiles = 0;
 
   const { exitCode, result } = await runStopCommand(options, {
     inspectPidFile: stateByFile(states),
     killProcessTree: async () => { killed += 1; return true; },
-    removePidFile: () => { removed += 1; return true; }
+    removePidFile: () => { removed += 1; return true; },
+    removeFile: () => { removedFiles += 1; }
   });
 
   assert.equal(exitCode, 0);
   assert.equal(killed, 0);
   assert.equal(removed, 0);
+  assert.equal(removedFiles, 0);
   assert.equal(result.wouldStop.length, 1);
   assert.deepEqual(result.stale, [options.allowPidFile]);
+});
+
+test('stop removes daemon/allow config files after force-killing', async () => {
+  const options = optionsFor();
+  const removedFiles = [];
+  const states = {
+    [options.pidFile]: {
+      exists: true,
+      alive: true,
+      stale: false,
+      record: { pid: 111, app: APP_NAME, mode: 'daemon', token: 'a' }
+    }
+  };
+
+  const { exitCode } = await runStopCommand(options, {
+    inspectPidFile: stateByFile(states),
+    killProcessTree: async () => true,
+    isProcessAlive: () => false,
+    removePidFile: () => true,
+    removeFile: (file) => { removedFiles.push(file); }
+  });
+
+  assert.equal(exitCode, 0);
+  assert.ok(removedFiles.includes(path.join(options.stateDir, 'daemon-config.json')));
+  assert.ok(removedFiles.includes(path.join(options.stateDir, 'allow-config.json')));
 });
 
 test('stop refuses to kill unrelated PID files', async () => {
